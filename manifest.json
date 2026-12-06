@@ -1,0 +1,17 @@
+{
+  "name": "Seremember",
+  "short_name": "Seremember",
+  "description": "Mon carnet de séries : où j'en suis et combien de temps j'ai regardé.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#120a18",
+  "theme_color": "#120a18",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
