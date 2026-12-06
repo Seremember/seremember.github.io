@@ -156,6 +156,11 @@ a{color:inherit;text-decoration:none}
 .dlg .btn{width:100%;margin-top:8px}
 @media(min-width:700px){.veil{align-items:center}.dlg{border-radius:22px}}
 .toast{position:fixed;left:50%;top:calc(14px + var(--top));transform:translateX(-50%);background:#fff;color:#1a1020;font-weight:600;padding:10px 18px;border-radius:30px;z-index:50;box-shadow:0 8px 24px rgb(0 0 0/.4);max-width:90vw;text-align:center;font-size:15px}
+.pb{height:5px;background:var(--s2);border-radius:5px;overflow:hidden;margin-top:6px}.pb i{display:block;height:100%;background:var(--acc);border-radius:5px}
+.pb.full i{background:var(--ok)}.pb.stop i{background:#6f6378}
+.dtile .pb{margin-top:5px}
+.sec a.more{color:var(--acc);font-size:14px;font-weight:600;white-space:nowrap}
+.lhead{display:flex;align-items:center;gap:10px;margin:6px 0 16px}.lhead .back{position:static;background:var(--s2)}.lhead h1{font-size:26px;font-weight:900}
 .shrow{display:flex;align-items:center;gap:10px}.shrow .shd{flex:1}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;margin:0 -16px 14px;padding-inline:16px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:38px;padding:0 14px;border-radius:20px;background:var(--s2);font-weight:600;font-size:14px}.chip.on{background:var(--acc);color:#fff}
@@ -266,7 +271,7 @@ function info(sh){
   const rw=sh.rw||{};let mins=0,rwMins=0;for(const [k,v] of Object.entries(w)){const m=+v||0;mins+=m*(1+(rw[k]||0));rwMins+=m*(rw[k]||0)}
   const total=o.length;
   const any=Object.keys(w).length>0;
-  let st=!any?'todo':next?'go':(sh.status==='Ended'||sh.status==='Canceled')?'done':'uptodate';
+  let st=sh.stopped?'stopped':(!any&&!sh.partial)?'todo':next?'go':(sh.status==='Ended'||sh.status==='Canceled')?'done':'uptodate';
   return {o,seen,total,next,mins,rwMins,st,paused:st==='go'&&dayDiff(sh.last)>21,left:Math.max(0,total-seen)};
 }
 function rt(sh,s,e){const c=cachedEp(sh,s,e);return (c&&c.rt)||sh.runtime||45}
@@ -274,7 +279,7 @@ function mark(sh,list,on=true){
   if(!sh.w)sh.w={};
   if(!sh.rw)sh.rw={};
   for(const [s,e] of list){const k=K(s,e);if(on){if(sh.w[k]==null)sh.w[k]=rt(sh,s,e)}else{delete sh.w[k];delete sh.rw[k]}}
-  if(on)sh.last=nowIso();save();
+  if(on){sh.last=nowIso();delete sh.stopped}save();
 }
 function rewatch(sh,list,d=1){if(!sh.rw)sh.rw={};for(const [s,e] of list){const k=K(s,e);if(sh.w[k]==null)continue;const n=(sh.rw[k]||0)+d;if(n>0)sh.rw[k]=n;else delete sh.rw[k]}if(d>0)sh.last=nowIso();save()}
 function seasonEps(sh,n){const se=sh.seasons.find(x=>x.n===n);const a=se?aired(sh,n,se.c):0;const l=[];for(let e=1;e<=a;e++)l.push([n,e]);return l}
@@ -315,27 +320,35 @@ function route(){
   tabs.hidden=false;
   const h=location.hash.slice(1)||'home';
   if(h.startsWith('tv-')){showPage(+h.slice(3));return}
+  if(h.startsWith('list-')){listPage(h.slice(5));return}
   curTab=['home','upcoming','search','stats','discover'].includes(h)?h:'home';
   for(const a of tabs.querySelectorAll('a'))a.classList.toggle('on',a.dataset.t===(curTab==='discover'?'search':curTab));
   ({home,upcoming,search,stats,discover})[curTab]();
 }
 function list(){return Object.values(DB.shows)}
 
+const SECS=[['go','En cours'],['uptodate','À jour'],['todo','À commencer'],['done','Terminées'],['stopped','Arrêtées']];
+function groups(){const all=list().map(sh=>({sh,i:info(sh)}));const g={};for(const [k] of SECS)g[k]=all.filter(x=>x.i.st===k);
+  g.go.sort((a,b)=>(b.sh.last||b.sh.added||'').localeCompare(a.sh.last||a.sh.added||''));
+  g.uptodate.sort((a,b)=>(a.sh.nextAir?.date||'9').localeCompare(b.sh.nextAir?.date||'9'));
+  g.todo.sort((a,b)=>(b.sh.added||'').localeCompare(a.sh.added||''));
+  g.done.sort((a,b)=>(b.sh.last||'').localeCompare(a.sh.last||''));g.stopped.sort((a,b)=>(b.sh.stopped||'').localeCompare(a.sh.stopped||''));
+  return {all,g}}
+function secItems(k,arr){if(k==='go')return `<div class="resume">${arr.map(resumeCard).join('')}</div>`;
+  const cap=x=>k==='uptodate'?(x.sh.nextAir?.date?'Nouvel épisode le '+dateFr(x.sh.nextAir.date,{day:'numeric',month:'short'}):'En attente de la suite'):k==='todo'?x.i.total+' épisodes':k==='done'?shortDur(x.i.mins)+' regardées':'Arrêtée à '+(x.i.next?lbl(x.i.next.s,x.i.next.e):'la fin');
+  return `<div class="grid">${arr.map(x=>tile(x.sh,cap(x))).join('')}</div>`}
+function listPage(k){const {g}=groups();const arr=g[k]||[];const t=(SECS.find(x=>x[0]===k)||[,''])[1];
+  for(const a of tabs.querySelectorAll('a'))a.classList.toggle('on',a.dataset.t==='home');
+  view.innerHTML=`<div class="page"><div class="lhead"><a class="back" href="#home" aria-label="Retour">${IC.back}</a><h1>${esc(t)} <span class="muted" style="font-size:18px">${arr.length}</span></h1></div>${arr.length?secItems(k,arr):'<div class="empty"><p>Aucune série ici.</p></div>'}</div>`}
 function home(){
-  const all=list().map(sh=>({sh,i:info(sh)}));
-  const go=all.filter(x=>x.i.st==='go').sort((a,b)=>(b.sh.last||'').localeCompare(a.sh.last||''));
-  const up=all.filter(x=>x.i.st==='uptodate').sort((a,b)=>(a.sh.nextAir?.date||'9').localeCompare(b.sh.nextAir?.date||'9'));
-  const todo=all.filter(x=>x.i.st==='todo').sort((a,b)=>(b.sh.added||'').localeCompare(a.sh.added||''));
-  const done=all.filter(x=>x.i.st==='done').sort((a,b)=>(b.sh.last||'').localeCompare(a.sh.last||''));
+  const {all,g}=groups();
   const ios=/iP(hone|ad|od)/.test(navigator.userAgent)&&!navigator.standalone&&!LS.get('srm-nobanner',false);
   let h=`<div class="page"><h1 class="ptitle">Mes séries</h1>`;
   if(ios)h+=`<div class="banner"><div><b>Installez Seremember sur votre iPhone</b>Dans Safari, touchez le bouton Partager (le carré avec une flèche), puis « Sur l’écran d’accueil ».</div><button class="x" data-act="nobanner" aria-label="Fermer">×</button></div>`;
   if(!all.length)h+=`<div class="empty"><h2>Votre carnet est vide</h2><p>Le plus rapide pour démarrer : parcourez des séries populaires et dites en un geste si vous les avez vues.</p><a class="btn pri" href="#discover">Ajout rapide</a><p style="margin:14px 0 0">ou <a href="#search" style="color:var(--acc);font-weight:600">cherchez une série précise</a></p></div>`;
-  else if(all.length<40)h+=QUICK;
-  if(go.length)h+=`<div class="sec"><h2>À reprendre</h2><span>${go.length}</span></div><div class="resume">${go.map(resumeCard).join('')}</div>`;
-  if(up.length)h+=`<div class="sec"><h2>À jour</h2><span>${up.length}</span></div><div class="grid">${up.map(x=>tile(x.sh,x.sh.nextAir?.date?'Nouvel épisode le '+dateFr(x.sh.nextAir.date,{day:'numeric',month:'short'}):'En attente de la suite')).join('')}</div>`;
-  if(todo.length)h+=`<div class="sec"><h2>À commencer</h2><span>${todo.length}</span></div><div class="grid">${todo.map(x=>tile(x.sh,x.i.total+' épisodes')).join('')}</div>`;
-  if(done.length)h+=`<div class="sec"><h2>Terminées</h2><span>${done.length}</span></div><div class="grid">${done.map(x=>tile(x.sh,shortDur(x.i.mins)+' regardées')).join('')}</div>`;
+  for(const [k,t] of SECS){const arr=g[k];if(!arr.length)continue;const n=k==='go'?3:3;
+    h+=`<div class="sec"><a href="#list-${k}"><h2>${t} <span class="muted" style="font-size:15px;font-weight:600">${arr.length}</span></h2></a>${arr.length>n?`<a class="more" href="#list-${k}">Tout voir ›</a>`:''}</div>`+secItems(k,arr.slice(0,n))}
+  if(all.length)h+=`<div style="margin-top:28px">${QUICK}</div>`;
   view.innerHTML=h+'</div>';
 }
 function resumeCard({sh,i}){
@@ -343,14 +356,16 @@ function resumeCard({sh,i}){
   return `<div class="rc"><a href="#tv-${sh.id}">${poster(sh.poster,sh.name,'w185')}</a>
   <a href="#tv-${sh.id}" style="color:inherit;text-decoration:none">${i.paused?'<span class="tag">Pas vue depuis '+esc(rel(sh.last).replace('il y a ',''))+'</span>':''}<h3>${esc(sh.name)}</h3>
   <div class="ep">${lbl(n.s,n.e)}</div>${c&&c.name?`<div class="epn">${esc(c.name)}</div>`:''}
-  <div class="bar"><i style="width:${pct}%"></i></div><div class="tiny muted">${i.seen}/${i.total} · ${i.left} restant${i.left>1?'s':''}${sh.last&&!i.paused?' · vu '+esc(rel(sh.last)):''}</div></a>
+  <div class="bar"><i style="width:${pct}%"></i></div><div class="tiny muted">${i.seen?`${i.seen}/${i.total} · ${i.left} restant${i.left>1?'s':''}${sh.last&&!i.paused?' · vu '+esc(rel(sh.last)):''}`:'Touchez pour indiquer où vous en êtes'}</div></a>
   <button class="chk" data-act="quick" data-id="${sh.id}" aria-label="J'ai vu ${lbl(n.s,n.e)}">${IC.check}</button></div>`;
 }
-function tile(sh,cap){return `<a class="tile" href="#tv-${sh.id}" style="color:inherit;text-decoration:none">${poster(sh.poster,sh.name)}<b>${esc(sh.name)}</b><small>${esc(cap)}</small></a>`}
+function pbar(sh){const i=info(sh);const pct=i.total?Math.min(100,Math.round(i.seen/i.total*100)):0;const full=i.total&&i.seen>=i.total;
+  return `<div class="pb${i.st==='stopped'?' stop':full?' full':''}" role="img" aria-label="${i.seen} sur ${i.total} épisodes vus"><i style="width:${pct}%"></i></div>`}
+function tile(sh,cap){return `<a class="tile" href="#tv-${sh.id}" style="color:inherit;text-decoration:none">${poster(sh.poster,sh.name)}${pbar(sh)}<b>${esc(sh.name)}</b><small>${esc(cap)}</small></a>`}
 
 function upcoming(){
   const t=today();const items=[];
-  for(const sh of list()){const na=sh.nextAir;if(na&&na.date&&pday(na.date)>=t)items.push({sh,na})}
+  for(const sh of list()){if(sh.stopped)continue;const na=sh.nextAir;if(na&&na.date&&pday(na.date)>=t)items.push({sh,na})}
   items.sort((a,b)=>a.na.date.localeCompare(b.na.date));
   const late=list().map(sh=>({sh,i:info(sh)})).filter(x=>x.i.st==='go'&&x.i.left>0).sort((a,b)=>b.i.left-a.i.left);
   let h=`<div class="page"><h1 class="ptitle">À venir</h1>`;
@@ -400,7 +415,7 @@ function stats(){
   view.innerHTML=`<div class="page"><h1 class="ptitle">Mon temps</h1>
   <div class="big"><p class="k">Temps passé devant mes séries</p><div class="clock">${parts(mins).map(([v,u])=>`<b>${v}<span>${u}</span></b>`).join('')}</div>
   <p class="s">${eps} épisode${eps>1?'s':''} vu${eps>1?'s':''} · soit ${Math.round(mins/60)} heures au total${rwm>=60?` · dont ${esc(shortDur(rwm))} de revisionnage`:''}</p></div>
-  <div class="nums"><div><b>${n('go')}</b><span>en cours</span></div><div><b>${n('uptodate')}</b><span>à jour</span></div><div><b>${n('done')}</b><span>terminées</span></div></div>
+  <div class="nums"><div><b>${n('go')}</b><span>en cours</span></div><div><b>${n('uptodate')}</b><span>à jour</span></div><div><b>${n('done')}</b><span>terminées</span></div></div>${n('stopped')?`<p class="tiny muted" style="margin:-4px 0 8px">${n('stopped')} série${n('stopped')>1?'s':''} arrêtée${n('stopped')>1?'s':''} en cours de route</p>`:''}
   ${top.length?`<div class="sec"><h2>Mes séries les plus regardées</h2></div><div class="top">${top.map(({sh,i})=>`<a class="trow" href="#tv-${sh.id}" style="color:inherit;text-decoration:none">${poster(sh.poster,sh.name,'w92')}<div><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:15px">${esc(sh.name)}</b><span class="tiny muted" style="white-space:nowrap">${dur(i.mins)}</span></div><div class="bar"><i style="width:${Math.max(3,i.mins/mx*100)}%"></i></div></div></a>`).join('')}</div>`:''}
   <div class="sec"><h2>Sauvegarde</h2></div>
   <div class="card"><p>Vos séries sont enregistrées sur ce téléphone. Faites une sauvegarde de temps en temps (dans Fichiers ou iCloud) pour ne rien perdre si vous changez d’appareil.</p>
@@ -430,8 +445,8 @@ const DISC={mine:['Ma sélection',null],popular:['Populaires','/tv/popular'],top
   apple:['Apple TV+','/discover/tv',{with_networks:'2552',sort_by:'popularity.desc'}],anim:['Animation','/discover/tv',{with_genres:'16',sort_by:'popularity.desc'}],
   trend:['Tendances','/trending/tv/week']};
 let dKey='mine',dItems=[],dPage=0,dTotal=1,dLoading=false;const DMAP=new Map();
-function badge(id){const sh=DB.shows[id];if(!sh)return'';const st=info(sh).st;return st==='done'||st==='uptodate'?'<span class="badge ok">Vue</span>':st==='go'?'<span class="badge go">En cours</span>':'<span class="badge">À voir</span>'}
-function dGrid(){const hid=DB.hidden||{};return dItems.filter(r=>!hid[r.id]).map(r=>`<button class="dtile" data-act="dpick" data-id="${r.id}">${poster(r.poster_path,r.name)}${badge(r.id)}<b>${esc(r.name)}</b></button>`).join('')}
+function badge(id){const sh=DB.shows[id];if(!sh)return'';const st=info(sh).st;return st==='done'||st==='uptodate'?'<span class="badge ok">Vue</span>':st==='go'?'<span class="badge go">En cours</span>':st==='stopped'?'<span class="badge">Arrêtée</span>':'<span class="badge">À voir</span>'}
+function dGrid(){const hid=DB.hidden||{};return dItems.filter(r=>!hid[r.id]).map(r=>`<button class="dtile" data-act="dpick" data-id="${r.id}">${poster(r.poster_path,r.name)}${badge(r.id)}${DB.shows[r.id]?pbar(DB.shows[r.id]):''}<b>${esc(r.name)}</b></button>`).join('')}
 function discover(){
   view.innerHTML=`<div class="page"><h1 class="ptitle" style="margin-bottom:6px">Ajout rapide</h1><p class="muted" style="margin:0 0 14px">${dKey==='mine'?'Une sélection préparée d’après vos goûts. ':''}Touchez une série que vous connaissez et dites où vous en êtes. Celles qui ne vous intéressent pas disparaissent.</p>
   <div class="chips">${Object.entries(DISC).map(([k,v])=>`<button class="chip${k===dKey?' on':''}" data-act="disc" data-k="${k}">${esc(v[0])}</button>`).join('')}</div>
@@ -452,7 +467,7 @@ async function loadMore(){if(dLoading)return;dLoading=true;const m=$('#dm');if(m
   }catch(e){if(m)m.innerHTML='<p class="muted">Pas de connexion pour le moment.</p>';dLoading=false;return}
   dLoading=false;moreBtn()}
 function refreshTile(id){const t=view.querySelector(`.dtile[data-id="${id}"]`);if(!t)return;const r=DMAP.get(id);
-  if(DB.hidden&&DB.hidden[id]){t.remove();return}t.outerHTML=`<button class="dtile" data-act="dpick" data-id="${id}">${poster(r.poster_path,r.name)}${badge(id)}<b>${esc(r.name)}</b></button>`}
+  if(DB.hidden&&DB.hidden[id]){t.remove();return}t.outerHTML=`<button class="dtile" data-act="dpick" data-id="${id}">${poster(r.poster_path,r.name)}${badge(id)}${DB.shows[id]?pbar(DB.shows[id]):''}<b>${esc(r.name)}</b></button>`}
 function pick(id){const r=DMAP.get(id);if(!r)return;
   const head=`<div class="dhead">${poster(r.poster_path,r.name,'w154')}<div><h2>${esc(r.name)}</h2><p class="muted">${esc((r.first_air_date||'').slice(0,4))}</p></div></div>`;
   if(DB.shows[id]){choiceDlg('','Cette série est déjà dans votre carnet.',[{label:'Ouvrir sa fiche',pri:true,fn:()=>{location.hash='#tv-'+id}},
@@ -464,6 +479,7 @@ function pick(id){const r=DMAP.get(id);if(!r)return;
     {label:'Pas pour moi',fn:()=>{DB.hidden=DB.hidden||{};DB.hidden[id]=1;save();refreshTile(id)}}],head);
 }
 async function quick(id,mode){const sh=await addShow(id);if(!sh)return;
+  if(mode==='go'){sh.partial=true;save()}
   if(mode==='all'){mark(sh,order(sh));queueFix(sh);refreshTile(id);return}
   refreshTile(id);if(mode!=='go')return;
   const ns=sh.seasons.filter(s=>aired(sh,s.n,s.c)>0);
@@ -488,8 +504,9 @@ function renderShow(sh){
   const nc=i.next&&cachedEp(sh,i.next.s,i.next.e);
   const meta=[sh.year,STATUS[sh.status]||sh.status,sh.network,sh.genres.join(', ')].filter(Boolean).map(esc).join(' · ');
   let nx='';
-  if(mine&&i.next)nx=`<div class="next"><div><div class="lbl">${i.seen?'Reprendre à':'Pour commencer'}</div><div class="ep" style="margin:4px 0">${lbl(i.next.s,i.next.e)}</div>${nc&&nc.name?`<div class="epn">${esc(nc.name)}</div>`:''}<div class="lbl" style="margin-top:6px">${sh.last?'Dernier épisode vu '+esc(rel(sh.last))+' ('+esc(dateFr(sh.last))+')':'Touchez le dernier épisode vu dans la liste ci-dessous'}</div></div><button class="chk" style="border-color:#fff;color:#fff" data-act="quick" data-id="${sh.id}" aria-label="J'ai vu ${lbl(i.next.s,i.next.e)}">${IC.check}</button></div>`;
+  if(mine&&i.next&&i.st!=='stopped')nx=`<div class="next"><div><div class="lbl">${i.seen?'Reprendre à':'Pour commencer'}</div><div class="ep" style="margin:4px 0">${lbl(i.next.s,i.next.e)}</div>${nc&&nc.name?`<div class="epn">${esc(nc.name)}</div>`:''}<div class="lbl" style="margin-top:6px">${sh.last?'Dernier épisode vu '+esc(rel(sh.last))+' ('+esc(dateFr(sh.last))+')':'Touchez le dernier épisode vu dans la liste ci-dessous'}</div></div><button class="chk" style="border-color:#fff;color:#fff" data-act="quick" data-id="${sh.id}" aria-label="J'ai vu ${lbl(i.next.s,i.next.e)}">${IC.check}</button></div>`;
   else if(mine&&i.st==='uptodate')nx=`<div class="next"><div><div class="lbl">Vous êtes à jour</div><div class="ep" style="font-size:22px;margin-top:4px">${sh.nextAir?.date?'Prochain épisode le '+esc(dateFr(sh.nextAir.date,{day:'numeric',month:'long'})):'En attente de la suite'}</div></div></div>`;
+  else if(mine&&i.st==='stopped')nx=`<div class="next"><div><div class="lbl">Série arrêtée ${esc(rel(sh.stopped))}</div><div class="ep" style="font-size:22px;margin-top:4px">${i.next?'Arrêtée à '+lbl(i.next.s,i.next.e):'Vous aviez tout vu'}</div><div class="lbl" style="margin-top:6px">Elle n’apparaît plus dans vos séries en cours.</div></div></div>`;
   else if(mine&&i.st==='done')nx=`<div class="next"><div><div class="lbl">Série terminée</div><div class="ep" style="font-size:22px;margin-top:4px">Vous avez tout vu</div></div></div>`;
   view.innerHTML=`<div class="hero" style="background-image:url('${IMG(sh.backdrop,'w780')}')"><button class="back" data-act="back" aria-label="Retour">${IC.back}</button></div>
   <div class="shead">${poster(sh.poster,sh.name)}<div><h1>${esc(sh.name)}</h1><p>${meta}</p></div></div>
@@ -505,7 +522,7 @@ function renderShow(sh){
     <svg class="ring" viewBox="0 0 34 34"><circle cx="17" cy="17" r="${R}" fill="none" stroke="var(--s2)" stroke-width="4"/><circle cx="17" cy="17" r="${R}" fill="none" stroke="${seen>=a&&a?'var(--ok)':'var(--acc)'}" stroke-width="4" stroke-dasharray="${(pct*C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 17 17)" stroke-linecap="round"/></svg>
     <h3>Saison ${s.n}</h3><span class="muted">${seen}/${a}${a<s.c?' <small>('+(s.c-a)+' à venir)</small>':''}</span>${IC.arr}</button><button class="echk${a&&seen>=a?' on':''}" data-act="seasonchk" data-n="${s.n}" ${a?'':'disabled'} aria-label="Toute la saison ${s.n} vue">${IC.check}</button></div>
     <div class="eps" id="eps-${s.n}">${op.has(s.n)?'<div class="spin"></div>':''}</div></div>`}).join('')}
-  ${mine?`<div style="margin-top:30px"><button class="btn small" data-act="remove" data-id="${sh.id}">Retirer de mes séries</button></div>`:''}
+  ${mine?`<div class="row" style="margin-top:30px">${sh.stopped?`<button class="btn small" data-act="unstop">Reprendre la série</button>`:`<button class="btn small" data-act="stop">Arrêter la série</button>`}<button class="btn small" data-act="remove" data-id="${sh.id}">Retirer de mes séries</button></div>`:''}
   <p class="attr">Données et images : TMDB.</p></div>`;
   for(const n of op)fillSeason(sh,n);
 }
@@ -586,6 +603,8 @@ document.addEventListener('click',async e=>{
       refreshTile(S.id);toast(n?`${n} saison${n>1?'s':''} marquée${n>1?'s':''} comme vue${n>1?'s':''}`:'Ajoutée : précisez l’épisode dans sa fiche');break}
     case'remove':if(!sh)return;confirmDlg('Retirer cette série ?',`${sh.name} et les épisodes que vous avez cochés seront retirés de votre carnet.`,'Retirer',()=>{TEMP.set(sh.id,{...sh,w:{},last:null});delete DB.shows[sh.id];save();renderShow(TEMP.get(sh.id));toast('Série retirée')});break;
     case'ov':b.classList.toggle('clip');break;
+    case'stop':{const S=sh&&DB.shows[sh.id];if(!S)return;confirmDlg('Arrêter cette série ?',`${S.name} sortira de vos séries en cours. Les épisodes vus restent comptés dans votre temps, et vous pourrez la reprendre quand vous voulez.`,'Arrêter la série',()=>{S.stopped=nowIso();save();renderShow(S);toast('Série arrêtée')});break}
+    case'unstop':{const S=sh&&DB.shows[sh.id];if(!S)return;delete S.stopped;save();renderShow(S);toast('Série reprise');break}
     case'dch':{const f=DLG&&DLG[+b.dataset.i];closeDlg();DLG=null;f&&f();break}
     case'dno':case'veil':closeDlg();DLG=null;break;
     case'export':{const blob=new Blob([JSON.stringify({...DB,key:KEY})],{type:'application/json'});const d=new Date();
