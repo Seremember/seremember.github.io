@@ -1,5 +1,5 @@
 // Seremember : garde l'appli et les affiches en mémoire pour qu'elle s'ouvre même sans réseau.
-const APP = 'srm-app-v1';
+const APP = 'srm-app-v2';
 const IMG = 'srm-img-v1';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
@@ -35,7 +35,7 @@ self.addEventListener('fetch', e => {
 
   // L'appli elle-même : réseau d'abord (pour recevoir les mises à jour), sinon la copie gardée.
   if (url.origin === self.location.origin) {
-    e.respondWith(fetch(req).then(res => {
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(APP).then(c => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then(r => r || caches.match('./index.html'))));

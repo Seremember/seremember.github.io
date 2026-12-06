@@ -365,7 +365,7 @@ function upcoming(){
   view.innerHTML=h+'</div>';
 }
 
-const QUICK=`<a class="quick" href="#discover"><div><b>Ajout rapide</b><span>Parcourez des séries populaires et classez-les en un geste.</span></div><i>›</i></a>`;
+const QUICK=`<a class="quick" href="#discover"><div><b>Ajout rapide</b><span>Votre sélection de départ et des séries populaires, à classer en un geste.</span></div><i>›</i></a>`;
 let sQ='',sCtl=null,sTimer=null,trending=null;
 function search(){
   view.innerHTML=`<div class="page"><div class="sbox"><label class="sfield">${IC.search}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher une série" value="${esc(sQ)}"></label></div><div id="res"></div></div>`;
@@ -411,16 +411,29 @@ function stats(){
 }
 
 /* ---------- Ajout rapide ---------- */
-const DISC={popular:['Populaires','/tv/popular'],top:['Cultes','/tv/top_rated'],fr:['Françaises','/discover/tv',{with_origin_country:'FR',sort_by:'popularity.desc'}],
+const STARTER=[
+['Les Frères Scott',2003],['Desperate Housewives',2004],['Stranger Things',2016],['Lupin',2021],['Bridgerton',2020],['Beverly Hills 90210',1990],['90210',2008],
+['Une chance de trop',2015],['Juste un regard',2017],['Safe',2018],['The Stranger',2020],['Dans les bois',2020],['Disparu à jamais',2021],['The Innocent',2021],['Stay Close',2021],['Shelter',2022],['Fool Me Once',2024],['Missing You',2025],['Caught',2025],['Run Away',2026],
+['Gossip Girl',2007],['Gilmore Girls',2000],['The O.C.',2003],['Pretty Little Liars',2010],['The Vampire Diaries',2009],['Hart of Dixie',2011],['Riverdale',2017],["Grey's Anatomy",2005],['This Is Us',2016],['Virgin River',2019],['Ginny & Georgia',2021],['Outer Banks',2020],['Élite',2018],['Big Little Lies',2017],['Queen Charlotte',2023],['Outlander',2014],['Emily in Paris',2020],
+['You',2018],['La Casa de Papel',2017],['How to Get Away with Murder',2014],['Criminal Minds',2005],['Prison Break',2005],['Dexter',2006],['HPI',2021],['Le Bureau des légendes',2015],['The Undoing',2020],['Behind Her Eyes',2021],['Mare of Easttown',2021],['The Night Agent',2023],['Squid Game',2021],['Reacher',2022],['Mindhunter',2017],
+['Wednesday',2022],['Game of Thrones',2011],['House of the Dragon',2022],['The Witcher',2019],['Shadow and Bone',2021],['Teen Wolf',2011],['Charmed',1998],['Supernatural',2005],['Lucifer',2016],['The Umbrella Academy',2019],['Dark',2017],['The Haunting of Hill House',2018],['The Boys',2019],['The Rings of Power',2022]];
+async function resolveStarter(onItem){const cache=LS.get('srm-starter',{});let i=0;
+  const work=async()=>{while(i<STARTER.length){const idx=i++;const [q,y]=STARTER[idx];let r=cache[q];
+    if(!r){try{let d=await api('/search/tv',{query:q,first_air_date_year:String(y)});let x=(d.results||[])[0];
+      if(!x){d=await api('/search/tv',{query:q});x=(d.results||[])[0]}
+      if(x){r={id:x.id,name:x.name,poster_path:x.poster_path,first_air_date:x.first_air_date};cache[q]=r;LS.set('srm-starter',cache)}}catch(e){if(e.code==='key')return}}
+    if(r)onItem(idx,r)}};
+  await Promise.all([work(),work(),work(),work()])}
+const DISC={mine:['Ma sélection',null],popular:['Populaires','/tv/popular'],top:['Cultes','/tv/top_rated'],fr:['Françaises','/discover/tv',{with_origin_country:'FR',sort_by:'popularity.desc'}],
   netflix:['Netflix','/discover/tv',{with_networks:'213',sort_by:'popularity.desc'}],hbo:['HBO','/discover/tv',{with_networks:'49',sort_by:'popularity.desc'}],
   prime:['Prime Video','/discover/tv',{with_networks:'1024',sort_by:'popularity.desc'}],disney:['Disney+','/discover/tv',{with_networks:'2739',sort_by:'popularity.desc'}],
   apple:['Apple TV+','/discover/tv',{with_networks:'2552',sort_by:'popularity.desc'}],anim:['Animation','/discover/tv',{with_genres:'16',sort_by:'popularity.desc'}],
   trend:['Tendances','/trending/tv/week']};
-let dKey='popular',dItems=[],dPage=0,dTotal=1,dLoading=false;const DMAP=new Map();
+let dKey='mine',dItems=[],dPage=0,dTotal=1,dLoading=false;const DMAP=new Map();
 function badge(id){const sh=DB.shows[id];if(!sh)return'';const st=info(sh).st;return st==='done'||st==='uptodate'?'<span class="badge ok">Vue</span>':st==='go'?'<span class="badge go">En cours</span>':'<span class="badge">À voir</span>'}
 function dGrid(){const hid=DB.hidden||{};return dItems.filter(r=>!hid[r.id]).map(r=>`<button class="dtile" data-act="dpick" data-id="${r.id}">${poster(r.poster_path,r.name)}${badge(r.id)}<b>${esc(r.name)}</b></button>`).join('')}
 function discover(){
-  view.innerHTML=`<div class="page"><h1 class="ptitle" style="margin-bottom:6px">Ajout rapide</h1><p class="muted" style="margin:0 0 14px">Touchez une série que vous connaissez et dites où vous en êtes. Celles qui ne vous intéressent pas disparaissent.</p>
+  view.innerHTML=`<div class="page"><h1 class="ptitle" style="margin-bottom:6px">Ajout rapide</h1><p class="muted" style="margin:0 0 14px">${dKey==='mine'?'Une sélection préparée d’après vos goûts. ':''}Touchez une série que vous connaissez et dites où vous en êtes. Celles qui ne vous intéressent pas disparaissent.</p>
   <div class="chips">${Object.entries(DISC).map(([k,v])=>`<button class="chip${k===dKey?' on':''}" data-act="disc" data-k="${k}">${esc(v[0])}</button>`).join('')}</div>
   <div class="grid" id="dg">${dGrid()}</div><div id="dm" style="text-align:center;margin:20px 0"></div></div>`;
   if(!dItems.length)loadMore();else moreBtn();
@@ -428,6 +441,9 @@ function discover(){
 }
 function moreBtn(){const m=$('#dm');if(m)m.innerHTML=dPage<dTotal&&dPage<50?`<button class="btn" data-act="dmore">Voir plus de séries</button>`:''}
 async function loadMore(){if(dLoading)return;dLoading=true;const m=$('#dm');if(m)m.innerHTML='<div class="spin"></div>';const key=dKey;
+  if(key==='mine'){const slots=new Array(STARTER.length);
+    await resolveStarter((i,r)=>{if(dKey!=='mine')return;slots[i]=r;DMAP.set(r.id,r);const seen=new Set();dItems=slots.filter(x=>x&&!seen.has(x.id)&&seen.add(x.id));const g=$('#dg');if(g)g.innerHTML=dGrid()});
+    dPage=dTotal=1;dLoading=false;moreBtn();return}
   try{const [,path,params]=DISC[key];const r=await api(path,{...(params||{}),page:String(dPage+1)});if(key!==dKey)return;
     dPage=r.page||dPage+1;dTotal=r.total_pages||1;const seen=new Set(dItems.map(x=>x.id));
     for(const x of r.results||[])if(!seen.has(x.id)){dItems.push(x);DMAP.set(x.id,x)}
