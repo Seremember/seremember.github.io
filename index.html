@@ -76,6 +76,10 @@ a{color:inherit;text-decoration:none}
 .sfield{display:flex;align-items:center;gap:10px;background:var(--s2);border-radius:14px;padding:0 14px;min-height:50px}
 .sfield svg{width:20px;height:20px;color:var(--mut);flex:none}
 .sfield input{flex:1;background:none;border:0;outline:0;font-size:17px;min-height:48px}
+.sfield input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.clr{width:44px;height:44px;margin-right:-10px;display:grid;place-items:center;flex:none}.clr span{width:26px;height:26px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-size:16px;line-height:1;color:var(--ink)}
+.clr[hidden]{display:none}
+.dtile small{display:block;color:var(--mut);font-size:11px;margin-top:1px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rlist{display:grid;gap:4px}
 .rrow{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;padding:8px 4px;border-radius:12px;text-align:left;width:100%}
 .rrow:active{background:var(--s1)}
@@ -380,11 +384,13 @@ function upcoming(){
   view.innerHTML=h+'</div>';
 }
 
-const QUICK=`<a class="quick" href="#discover"><div><b>Ajout rapide</b><span>Votre sélection de départ et des séries populaires, à classer en un geste.</span></div><i>›</i></a>`;
+const QUICK=`<a class="quick" href="#discover"><div><b>Ajout rapide</b><span>Des suggestions pour vous et des séries populaires, à classer en un geste.</span></div><i>›</i></a>`;
 let sQ='',sCtl=null,sTimer=null,trending=null;
 function search(){
-  view.innerHTML=`<div class="page"><div class="sbox"><label class="sfield">${IC.search}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher une série" value="${esc(sQ)}"></label></div><div id="res"></div></div>`;
-  const q=$('#q');q.oninput=()=>{sQ=q.value;clearTimeout(sTimer);sTimer=setTimeout(runSearch,220)};
+  view.innerHTML=`<div class="page"><div class="sbox"><label class="sfield">${IC.search}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Rechercher une série" value="${esc(sQ)}"><button type="button" class="clr" id="clr" aria-label="Effacer la recherche" ${sQ?'':'hidden'}><span>×</span></button></label></div><div id="res"></div></div>`;
+  const q=$('#q'),clr=$('#clr');
+  q.oninput=()=>{sQ=q.value;clr.hidden=!sQ;clearTimeout(sTimer);sTimer=setTimeout(runSearch,220)};
+  clr.onclick=e=>{e.preventDefault();sQ='';q.value='';clr.hidden=true;q.focus();runSearch()};
   q.onkeydown=e=>{if(e.key==='Enter')q.blur()};
   if(!sQ)setTimeout(()=>q.focus(),50);
   runSearch();
@@ -439,16 +445,31 @@ async function resolveStarter(onItem){const cache=LS.get('srm-starter',{});let i
       if(x){r={id:x.id,name:x.name,poster_path:x.poster_path,first_air_date:x.first_air_date};cache[q]=r;LS.set('srm-starter',cache)}}catch(e){if(e.code==='key')return}}
     if(r)onItem(idx,r)}};
   await Promise.all([work(),work(),work(),work()])}
-const DISC={mine:['Ma sélection',null],popular:['Populaires','/tv/popular'],top:['Cultes','/tv/top_rated'],fr:['Françaises','/discover/tv',{with_origin_country:'FR',sort_by:'popularity.desc'}],
+async function recommend(onUpdate){
+  const shows=list().filter(sh=>!sh.stopped||Object.keys(sh.w||{}).length>3);
+  const w=sh=>{const st=info(sh).st;return st==='done'||st==='uptodate'?3:st==='go'?2.5:st==='stopped'?0.5:1};
+  const seeds=shows.sort((a,b)=>w(b)-w(a)||(b.last||b.added||'').localeCompare(a.last||a.added||'')).slice(0,30);
+  const score=new Map();let k=0;
+  const push=()=>{const hid=DB.hidden||{};const out=[...score.values()].filter(x=>!DB.shows[x.r.id]&&!hid[x.r.id]).sort((a,b)=>b.s-a.s).slice(0,80);onUpdate(out.map(x=>({...x.r,because:x.best})))};
+  const work=async()=>{while(k<seeds.length){const sh=seeds[k++];const ck='srm-rec-'+sh.id;let c=LS.get(ck,null);
+    if(!c||Date.now()-c.t>7*864e5){try{const d=await api(`/tv/${sh.id}/recommendations`);c={t:Date.now(),l:(d.results||[]).slice(0,20).map(x=>({id:x.id,name:x.name,poster_path:x.poster_path,first_air_date:x.first_air_date,v:x.vote_count||0}))};LS.set(ck,c)}catch(e){if(e.code==='key')return;continue}}
+    c.l.forEach((x,i)=>{const add=w(sh)*(1-i/25)+(x.v>500?0.3:0);const cur=score.get(x.id);
+      if(cur){cur.s+=add;if(add>cur.bs){cur.bs=add;cur.best=sh.name}}else score.set(x.id,{r:x,s:add,bs:add,best:sh.name})});
+    push()}};
+  await Promise.all([work(),work(),work(),work()]);push();
+}
+const DISC={foryou:['Pour vous',null],mine:['Ma sélection',null],popular:['Populaires','/tv/popular'],top:['Cultes','/tv/top_rated'],fr:['Françaises','/discover/tv',{with_origin_country:'FR',sort_by:'popularity.desc'}],
   netflix:['Netflix','/discover/tv',{with_networks:'213',sort_by:'popularity.desc'}],hbo:['HBO','/discover/tv',{with_networks:'49',sort_by:'popularity.desc'}],
   prime:['Prime Video','/discover/tv',{with_networks:'1024',sort_by:'popularity.desc'}],disney:['Disney+','/discover/tv',{with_networks:'2739',sort_by:'popularity.desc'}],
   apple:['Apple TV+','/discover/tv',{with_networks:'2552',sort_by:'popularity.desc'}],anim:['Animation','/discover/tv',{with_genres:'16',sort_by:'popularity.desc'}],
   trend:['Tendances','/trending/tv/week']};
-let dKey='mine',dItems=[],dPage=0,dTotal=1,dLoading=false;const DMAP=new Map();
+let dKey=null,dItems=[],dPage=0,dTotal=1,dLoading=false;const DMAP=new Map();
 function badge(id){const sh=DB.shows[id];if(!sh)return'';const st=info(sh).st;return st==='done'||st==='uptodate'?'<span class="badge ok">Vue</span>':st==='go'?'<span class="badge go">En cours</span>':st==='stopped'?'<span class="badge">Arrêtée</span>':'<span class="badge">À voir</span>'}
-function dGrid(){const hid=DB.hidden||{};return dItems.filter(r=>!hid[r.id]).map(r=>`<button class="dtile" data-act="dpick" data-id="${r.id}">${poster(r.poster_path,r.name)}${badge(r.id)}${DB.shows[r.id]?pbar(DB.shows[r.id]):''}<b>${esc(r.name)}</b></button>`).join('')}
+function dTile(r){return `<button class="dtile" data-act="dpick" data-id="${r.id}">${poster(r.poster_path,r.name)}${badge(r.id)}${DB.shows[r.id]?pbar(DB.shows[r.id]):''}<b>${esc(r.name)}</b>${r.because?`<small>Comme ${esc(r.because)}</small>`:''}</button>`}
+function dGrid(){const hid=DB.hidden||{};return dItems.filter(r=>!hid[r.id]).map(dTile).join('')}
 function discover(){
-  view.innerHTML=`<div class="page"><h1 class="ptitle" style="margin-bottom:6px">Ajout rapide</h1><p class="muted" style="margin:0 0 14px">${dKey==='mine'?'Une sélection préparée d’après vos goûts. ':''}Touchez une série que vous connaissez et dites où vous en êtes. Celles qui ne vous intéressent pas disparaissent.</p>
+  if(!dKey)dKey=list().length>=3?'foryou':'mine';
+  view.innerHTML=`<div class="page"><h1 class="ptitle" style="margin-bottom:6px">Ajout rapide</h1><p class="muted" style="margin:0 0 14px">${dKey==='foryou'?'Des séries proches de celles de votre carnet, mises à jour au fil de vos ajouts. ':dKey==='mine'?'Une sélection préparée d’après vos goûts. ':''}Touchez une série que vous connaissez et dites où vous en êtes. Celles qui ne vous intéressent pas disparaissent.</p>
   <div class="chips">${Object.entries(DISC).map(([k,v])=>`<button class="chip${k===dKey?' on':''}" data-act="disc" data-k="${k}">${esc(v[0])}</button>`).join('')}</div>
   <div class="grid" id="dg">${dGrid()}</div><div id="dm" style="text-align:center;margin:20px 0"></div></div>`;
   if(!dItems.length)loadMore();else moreBtn();
@@ -456,6 +477,10 @@ function discover(){
 }
 function moreBtn(){const m=$('#dm');if(m)m.innerHTML=dPage<dTotal&&dPage<50?`<button class="btn" data-act="dmore">Voir plus de séries</button>`:''}
 async function loadMore(){if(dLoading)return;dLoading=true;const m=$('#dm');if(m)m.innerHTML='<div class="spin"></div>';const key=dKey;
+  if(key==='foryou'){
+    if(list().length<3){if(m)m.innerHTML='<div class="empty"><p>Ajoutez au moins 3 séries pour recevoir des suggestions personnalisées.</p></div>';dLoading=false;return}
+    await recommend(out=>{if(dKey!=='foryou')return;dItems=out;for(const r of out)DMAP.set(r.id,r);const g=$('#dg');if(g)g.innerHTML=dGrid()});
+    dPage=dTotal=1;dLoading=false;moreBtn();if(!dItems.length&&m)m.innerHTML='<p class="muted">Pas de suggestion pour le moment.</p>';return}
   if(key==='mine'){const slots=new Array(STARTER.length);
     await resolveStarter((i,r)=>{if(dKey!=='mine')return;slots[i]=r;DMAP.set(r.id,r);const seen=new Set();dItems=slots.filter(x=>x&&!seen.has(x.id)&&seen.add(x.id));const g=$('#dg');if(g)g.innerHTML=dGrid()});
     dPage=dTotal=1;dLoading=false;moreBtn();return}
@@ -467,7 +492,7 @@ async function loadMore(){if(dLoading)return;dLoading=true;const m=$('#dm');if(m
   }catch(e){if(m)m.innerHTML='<p class="muted">Pas de connexion pour le moment.</p>';dLoading=false;return}
   dLoading=false;moreBtn()}
 function refreshTile(id){const t=view.querySelector(`.dtile[data-id="${id}"]`);if(!t)return;const r=DMAP.get(id);
-  if(DB.hidden&&DB.hidden[id]){t.remove();return}t.outerHTML=`<button class="dtile" data-act="dpick" data-id="${id}">${poster(r.poster_path,r.name)}${badge(id)}${DB.shows[id]?pbar(DB.shows[id]):''}<b>${esc(r.name)}</b></button>`}
+  if(DB.hidden&&DB.hidden[id]){t.remove();return}t.outerHTML=dTile(r)}
 function pick(id){const r=DMAP.get(id);if(!r)return;
   const head=`<div class="dhead">${poster(r.poster_path,r.name,'w154')}<div><h2>${esc(r.name)}</h2><p class="muted">${esc((r.first_air_date||'').slice(0,4))}</p></div></div>`;
   if(DB.shows[id]){choiceDlg('','Cette série est déjà dans votre carnet.',[{label:'Ouvrir sa fiche',pri:true,fn:()=>{location.hash='#tv-'+id}},
